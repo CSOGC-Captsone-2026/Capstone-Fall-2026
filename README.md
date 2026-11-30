@@ -69,6 +69,19 @@ The project uses a Docker-based development environment to provide consistent to
 
 Further setup and execution instructions will be added as development progresses.
 
+### Python Commit Hooks
+
+Install and enable the repository's pre-commit hooks from the repository root:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install pre-commit
+pre-commit install
+```
+
+The hooks run Ruff linting, Ruff formatting, and mypy on staged Python files before each commit. Mypy currently uses its default, non-strict checks; the team can expand the type-checking scope as the project matures.
+
 ## Development Team
 
 | Developer | Role |
