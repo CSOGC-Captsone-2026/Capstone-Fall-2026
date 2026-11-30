@@ -38,7 +38,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-DEFAULT_GENERATOR = HERE / "generator.py"
+
+# database.py and ingestion.py live in infra/db in this project.
+DB_DIR = REPO / "infra" / "db"
+sys.path.insert(0, str(DB_DIR))
+from database import TelemetryDatabase
+
+# The file in the supplied folder structure is named Generator.py (capital G).
+DEFAULT_GENERATOR = HERE / "Generator.py"
 DEFAULT_DECODER = REPO / "src" / "twin" / "serial-decoder" / "decoder.py"
 
 
@@ -284,6 +291,7 @@ def main() -> None:
     seq = 0
     totals = defaultdict(int)
     max_err = defaultdict(float)
+    db = TelemetryDatabase()
 
     with open(out / "readings.csv", "w", newline="") as rf, \
          open(out / "link_events.csv", "w", newline="") as ef, \
@@ -291,6 +299,7 @@ def main() -> None:
         rw, ew = csv.writer(rf), csv.writer(ef)
         rw.writerow(["timestamp", "session_id", "subject_id", "sensor_id", "value", "unit"])
         ew.writerow(["session_id", "seq", "frame_time", "event"])
+
 
         for sid in sorted(sessions):
             t0 = starts[sid]
@@ -304,6 +313,20 @@ def main() -> None:
                 ew.writerow([sid, s_, iso(t0 + timedelta(seconds=k * args.frame_interval)), ev])
 
             packets, stats = decode_session(decoder_mod, layout, wire, seq)
+
+            # Store these same decoded packets. Done before advancing seq,
+            # because seq is the starting sequence number for this session.
+            for packet in packets:
+                frame_index = (packet.seq - seq) & 0xFFFF
+                packet.received_at = (
+                    t0 + timedelta(seconds=frame_index * args.frame_interval)
+                ).timestamp()
+
+                packet_id = db.insert_packet(
+                    packet,
+                    source_id=f"subject:{subject[sid]}"
+                )
+                # print(f"Stored packet {packet_id} (session {sid})")
 
             # back to rows: keep fresh readings, timestamped at the start of their frame
             raw_by_frame = {(int(t // args.frame_interval), s): v for t, s, v, _u in readings}
